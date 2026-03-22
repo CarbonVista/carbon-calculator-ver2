@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GreenTrace Enterprise | Advanced ESG Carbon Dashboard</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        :root {
+            --bg-main: #f3f4f6;
+            --sidebar-bg: #111827;
+            --brand-primary: #10b981;
+            --brand-secondary: #047857;
+            --text-main: #1f2937;
+            --text-muted: #6b7280;
+        }
+        body { font-family: 'Inter', sans-serif; background-color: var(--bg-main); color: var(--text-main); margin: 0; overflow: hidden; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Layout & UI Elements */
+        .layout-wrapper { display: flex; height: 100vh; }
+        .sidebar { width: 280px; background-color: var(--sidebar-bg); color: #fff; display: flex; flex-direction: column; flex-shrink: 0; }
+        .main-area { flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; }
+        .content-scroll { flex-grow: 1; overflow-y: auto; padding: 2rem; scroll-behavior: smooth; }
+        
+        .nav-item { padding: 0.875rem 1.5rem; display: flex; align-items: center; color: #9ca3af; text-decoration: none; transition: 0.2s; border-left: 3px solid transparent; cursor: pointer; }
+        .nav-item:hover { background-color: #1f2937; color: #fff; }
+        .nav-item.active { background-color: #1f2937; color: var(--brand-primary); border-left-color: var(--brand-primary); font-weight: 500; }
+        
+        .card { background: #fff; border-radius: 0.75rem; box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06); padding: 1.5rem; border: 1px solid #e5e7eb; margin-bottom: 1.5rem; }
+        .card-header { font-size: 1.125rem; font-weight: 600; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.75rem; margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+        
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; }
+        .input-group { display: flex; flex-direction: column; }
+        .input-group label { font-size: 0.875rem; font-weight: 500; color: #374151; margin-bottom: 0.5rem; }
+        .input-wrapper { position: relative; display: flex; align-items: center; }
+        .input-control { width: 100%; padding: 0.625rem 1rem; border: 1px solid #d1d5db; border-radius: 0.5rem; font-size: 0.875rem; transition: 0.2s; background: #f9fafb; }
+        .input-control:focus { outline: none; border-color: var(--brand-primary); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1); background: #fff; }
+        .unit-badge { position: absolute; right: 1rem; color: #9ca3af; font-size: 0.75rem; font-weight: 500; pointer-events: none; }
+        
+        .metric-value { font-size: 2.25rem; font-weight: 700; color: #111827; letter-spacing: -0.025em; }
+        .metric-unit { font-size: 0.875rem; font-weight: 500; color: #6b7280; }
+
+        .tab-section { display: none; animation: fadeIn 0.4s ease; }
+        .tab-section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Scanner UI */
+        #scanner-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 50; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+        .scanner-box { background: white; padding: 2rem; border-radius: 1rem; width: 90%; max-width: 500px; text-align: center; }
+        #preview-img { max-height: 200px; margin: 1rem auto; border-radius: 0.5rem; display: none; }
+        .spinner { animation: spin 1s linear infinite; display: none; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        @media print { .no-print { display: none !important; } body { background: white; } .content-scroll { overflow: visible; padding: 0; } .card { box-shadow: none; border-color: #000; } }
+    </style>
+</head>
+<body>
+
+<div class="layout-wrapper">
+    <aside class="sidebar no-print">
+        <div class="p-6 border-b border-gray-800">
+            <div class="flex items-center gap-3">
+                <div class="bg-emerald-500 p-2 rounded-lg"><i data-lucide="bar-chart-2" class="text-white w-6 h-6"></i></div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-tight text-white">GreenTrace</h1>
+                    <p class="text-[10px] text-emerald-400 font-mono tracking-widest uppercase">Enterprise Edition</p>
+                </div>
+            </div>
+        </div>
+        <nav class="flex-1 overflow-y-auto py-4">
+            <div class="px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Analytics</div>
+            <a class="nav-item active" onclick="switchView('dashboard')" id="nav-dashboard"><i data-lucide="layout-dashboard" class="w-5 h-5 mr-3"></i> 綜合儀表板</a>
+            <a class="nav-item" onclick="switchView('governance')" id="nav-governance"><i data-lucide="shield-check" class="w-5 h-5 mr-3"></i> 管治與目標 [C2]</a>
+            
+            <div class="px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider mt-6 mb-2">Data Inventory</div>
+            <a class="nav-item" onclick="switchView('scope1')" id="nav-scope1"><i data-lucide="flame" class="w-5 h-5 mr-3"></i> 範疇一: 直接排放</a>
+            <a class="nav-item" onclick="switchView('scope2')" id="nav-scope2"><i data-lucide="zap" class="w-5 h-5 mr-3"></i> 範疇二: 間接能源</a>
+            <a class="nav-item" onclick="switchView('scope3')" id="nav-scope3"><i data-lucide="globe-2" class="w-5 h-5 mr-3"></i> 範疇三: 價值鏈</a>
+            
+            <div class="px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider mt-6 mb-2">Smart Tools</div>
+            <a class="nav-item text-emerald-400 hover:text-emerald-300" onclick="openScanner()"><i data-lucide="scan-line" class="w-5 h-5 mr-3"></i> AI 單據掃描 (OCR)</a>
+            <a class="nav-item" onclick="switchView('report')" id="nav-report"><i data-lucide="file-output" class="w-5 h-5 mr-3"></i> 生成 HKEX 報告</a>
+        </nav>
+        <div class="p-4 bg-gray-900 border-t border-gray-800">
+            <div class="flex items-center gap-2 text-xs text-gray-400">
+                <div class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div> DB Sync Active
+            </div>
+        </div>
+    </aside>
+
+    <main class="main-area">
+        <header class="h-16 bg-white border-b border-gray-200 px-8 flex items-center justify-between no-print shadow-sm z-10">
+            <div class="flex items-center gap-4 text-sm font-medium text-gray-600">
+                <i data-lucide="calendar" class="w-4 h-4"></i> 匯報年度: 
+                <select class="border-none bg-transparent font-bold focus:ring-0 text-gray-900">
+                    <option>2025 (Current)</option><option>2024</option>
+                </select>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="text-xs font-mono bg-gray-100 text-gray-600 px-3 py-1 rounded-full border border-gray-200" id="top-intensity">Intensity: 0.00 tCO2e/$M</span>
+                <button onclick="calcEngine()" class="bg-gray-900 hover:bg-gray-800 text-white px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i> 手動核算
+                </button>
+            </div>
+        </header>
+
+        <div class="content-scroll" id="scroll-container">
+            
+            <section id="view-dashboard" class="tab-section active">
+                <div class="mb-8">
+                    <h2 class="text-2xl font-bold text-gray-900">環境、社會及管治 (ESG) 實時儀表板</h2>
+                    <p class="text-gray-500 text-sm mt-1">根據溫室氣體核算體系 (GHG Protocol) 及港交所附錄 C2 標準追蹤</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+                    <div class="card bg-gray-900 border-gray-800 !mb-0">
+                        <div class="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-1">總溫室氣體排放</div>
+                        <div class="metric-value text-emerald-400" id="dash_total">0.00</div>
+                        <div class="metric-unit text-gray-500 mt-1">公噸二氧化碳當量 (tCO₂e)</div>
+                    </div>
+                    <div class="card border-l-4 border-rose-500 !mb-0">
+                        <div class="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">範疇一 (直接)</div>
+                        <div class="metric-value" id="dash_s1">0.00</div>
+                        <div class="text-sm text-gray-400 mt-1"><span id="pct_s1" class="font-bold text-gray-700">0%</span> of total</div>
+                    </div>
+                    <div class="card border-l-4 border-blue-500 !mb-0">
+                        <div class="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">範疇二 (外購能源)</div>
+                        <div class="metric-value" id="dash_s2">0.00</div>
+                        <div class="text-sm text-gray-400 mt-1"><span id="pct_s2" class="font-bold text-gray-700">0%</span> of total</div>
+                    </div>
+                    <div class="card border-l-4 border-amber-500 !mb-0">
+                        <div class="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">範疇三 (價值鏈)</div>
+                        <div class="metric-value" id="dash_s3">0.00</div>
+                        <div class="text-sm text-gray-400 mt-1"><span id="pct_s3" class="font-bold text-gray-700">0%</span> of total</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="card lg:col-span-1">
+                        <div class="card-header">巨集觀排放分佈 (Macro Scopes)</div>
+                        <div class="h-64 relative"><canvas id="chart_donut"></canvas></div>
+                    </div>
+                    <div class="card lg:col-span-2">
+                        <div class="card-header flex justify-between">
+                            <span>微觀排放源重要性分析 (Micro Sources)</span>
+                            <span class="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded border">按絕對排放量排序</span>
+                        </div>
+                        <div class="h-64 relative"><canvas id="chart_bar"></canvas></div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-governance" class="tab-section">
+                <div class="mb-8">
+                    <h2 class="text-2xl font-bold text-gray-900">實體設定與管治聲明</h2>
+                    <p class="text-gray-500 text-sm mt-1">符合附錄 C2 第 13 條強制披露及 KPI A1.5 目標設定要求。</p>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">1. 企業基準數據 (Baseline)</div>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>發行人實體名稱</label>
+                            <div class="input-wrapper"><input type="text" id="cfg_company" class="input-control" placeholder="輸入完整註冊名稱"></div>
+                        </div>
+                        <div class="input-group">
+                            <label>年度總營業額 (百萬港元) <span class="text-red-500">*用於計算密度</span></label>
+                            <div class="input-wrapper">
+                                <input type="number" id="cfg_revenue" class="input-control pr-12" value="1" min="0.1" step="0.1" oninput="calcEngine()">
+                                <span class="unit-badge">HKD (M)</span>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <label>全職員工總數 (FTE)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="cfg_fte" class="input-control pr-12" value="10" oninput="calcEngine()">
+                                <span class="unit-badge">Persons</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-rose-200 bg-rose-50/30">
+                    <div class="card-header text-rose-700 border-rose-100">2. 董事會氣候管治聲明 [強制]</div>
+                    <div class="input-group mb-4">
+                        <label>描述董事會對氣候相關風險和機遇的管治流程及策略：</label>
+                        <textarea id="cfg_gov_statement" class="input-control h-32" placeholder="例如：董事會已成立專責 ESG 委員會，每季度審核碳中和目標進度..."></textarea>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-scope1" class="tab-section">
+                <div class="mb-8">
+                    <h2 class="text-2xl font-bold text-gray-900">範疇一：直接溫室氣體排放 (Scope 1)</h2>
+                    <p class="text-gray-500 text-sm mt-1">企業擁有或控制的來源所產生的排放。</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header text-rose-600"><i data-lucide="factory" class="w-5 h-5 inline mr-2"></i> 1A. 固定燃燒源 (Stationary Combustion)</div>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>煤氣 Towngas (用於煮食/鍋爐)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s1_towngas" class="input-control src-input" data-cat="s1" data-ef="towngas" placeholder="0">
+                                <span class="unit-badge">Units</span>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <label>柴油 Diesel (用於後備發電機)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s1_gen_diesel" class="input-control src-input" data-cat="s1" data-ef="diesel" placeholder="0">
+                                <span class="unit-badge">Liters</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header text-rose-600"><i data-lucide="truck" class="w-5 h-5 inline mr-2"></i> 1B. 流動燃燒源 (Mobile Combustion)</div>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>無鉛汽油 Petrol (私家車/公務車)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s1_petrol" class="input-control src-input" data-cat="s1" data-ef="petrol" placeholder="0">
+                                <span class="unit-badge">Liters</span>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <label>車用柴油 Diesel (貨車/客貨車)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s1_veh_diesel" class="input-control src-input" data-cat="s1" data-ef="diesel" placeholder="0">
+                                <span class="unit-badge">Liters</span>
+                            </div>
+                        </div>
+                        <div class="input-group">
+                            <label>液化石油氣 LPG (小巴/的士)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s1_lpg" class="input-control src-input" data-cat="s1" data-ef="lpg" placeholder="0">
+                                <span class="unit-badge">Liters</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header text-rose-600"><i data-lucide="snowflake" class="w-5 h-5 inline mr-2"></i> 1C. 逸散排放 (Fugitive Emissions - Refrigerants)</div>
+                    <p class="text-xs text-gray-500 mb-4">記錄空調、雪櫃維修時補充的冷媒重量 (Global Warming Potential).</p>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>R-410A (家用/商用分體機)</label>
+                            <div class="input-wrapper"><input type="number" id="s1_r410a" class="input-control src-input" data-cat="s1" data-ef="r410a" placeholder="0"><span class="unit-badge">kg</span></div>
+                        </div>
+                        <div class="input-group">
+                            <label>R-134a (汽車冷氣/大型冰水機)</label>
+                            <div class="input-wrapper"><input type="number" id="s1_r134a" class="input-control src-input" data-cat="s1" data-ef="r134a" placeholder="0"><span class="unit-badge">kg</span></div>
+                        </div>
+                        <div class="input-group">
+                            <label>R-32 (新型環保冷氣機)</label>
+                            <div class="input-wrapper"><input type="number" id="s1_r32" class="input-control src-input" data-cat="s1" data-ef="r32" placeholder="0"><span class="unit-badge">kg</span></div>
+                        </div>
+                        <div class="input-group">
+                            <label>R-404A (商用冷凍櫃/凍房)</label>
+                            <div class="input-wrapper"><input type="number" id="s1_r404a" class="input-control src-input" data-cat="s1" data-ef="r404a" placeholder="0"><span class="unit-badge">kg</span></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-scope2" class="tab-section">
+                <div class="mb-8">
+                    <h2 class="text-2xl font-bold text-gray-900">範疇二：外購能源間接排放 (Scope 2)</h2>
+                    <p class="text-gray-500 text-sm mt-1">企業消耗的外購電力、熱力或冷氣所產生的間接排放。</p>
+                </div>
+
+                <div class="card border-blue-200">
+                    <div class="card-header text-blue-600"><i data-lucide="plug" class="w-5 h-5 inline mr-2"></i> 2A. 外購電力 (Purchased Electricity)</div>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>中華電力 (CLP) 帳單度數</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s2_clp" class="input-control src-input border-blue-300 bg-blue-50/30" data-cat="s2" data-ef="clp" placeholder="0">
+                                <span class="unit-badge">kWh</span>
+                            </div>
+                            <p class="text-[10px] text-gray-400 mt-1">2024 Default EF: 0.39 kgCO2e/kWh</p>
+                        </div>
+                        <div class="input-group">
+                            <label>香港電燈 (HK Electric) 帳單度數</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="s2_hke" class="input-control src-input border-blue-300 bg-blue-50/30" data-cat="s2" data-ef="hke" placeholder="0">
+                                <span class="unit-badge">kWh</span>
+                            </div>
+                            <p class="text-[10px] text-gray-400 mt-1">2024 Default EF: 0.71 kgCO2e/kWh</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-scope3" class="tab-section">
+                <div class="mb-8">
+                    <h2 class="text-2xl font-bold text-gray-900">範疇三：價值鏈間接排放 (Scope 3)</h2>
+                    <p class="text-gray-500 text-sm mt-1">營運邊界外的價值鏈活動。本系統提供核心類別評估。</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header text-amber-600"><i data-lucide="droplet" class="w-5 h-5 inline mr-2"></i> 3A. 資源處理 (Water & Waste)</div>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>食水消耗量 (WSD 帳單)</label>
+                            <div class="input-wrapper"><input type="number" id="s3_water" class="input-control src-input" data-cat="s3" data-ef="water" placeholder="0"><span class="unit-badge">m³</span></div>
+                            <p class="text-[10px] text-gray-400 mt-1">涵蓋水務署處理及食水泵送耗能</p>
+                        </div>
+                        <div class="input-group">
+                            <label>污水排放量 (預設同食水量)</label>
+                            <div class="input-wrapper"><input type="number" id="s3_sewage" class="input-control src-input" data-cat="s3" data-ef="sewage" placeholder="0"><span class="unit-badge">m³</span></div>
+                        </div>
+                        <div class="input-group">
+                            <label>送往堆填區之廢紙 (Paper Waste)</label>
+                            <div class="input-wrapper"><input type="number" id="s3_paper" class="input-control src-input" data-cat="s3" data-ef="paper_waste" placeholder="0"><span class="unit-badge">kg</span></div>
+                            <p class="text-[10px] text-gray-400 mt-1">產生之甲烷等溫室氣體</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header text-amber-600"><i data-lucide="plane-takeoff" class="w-5 h-5 inline mr-2"></i> 3B. 商務出差 (Business Travel)</div>
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label>短途航班 (< 3,700km) 飛行總距離</label>
+                            <div class="input-wrapper"><input type="number" id="s3_flight_short" class="input-control src-input" data-cat="s3" data-ef="flight_short" placeholder="0"><span class="unit-badge">pkm</span></div>
+                        </div>
+                        <div class="input-group">
+                            <label>長途航班 (> 3,700km) 飛行總距離</label>
+                            <div class="input-wrapper"><input type="number" id="s3_flight_long" class="input-control src-input" data-cat="s3" data-ef="flight_long" placeholder="0"><span class="unit-badge">pkm</span></div>
+                        </div>
+                        <div class="input-group">
+                            <label>海外酒店住宿總晚數</label>
+                            <div class="input-wrapper"><input type="number" id="s3_hotel" class="input-control src-input" data-cat="s3" data-ef="hotel" placeholder="0"><span class="unit-badge">Nights</span></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="view-report" class="tab-section">
+                <div class="no-print flex justify-between items-end mb-8">
+                    <div>
+                        <h2 class="text-2xl font-bold text-gray-900">HKEX 附錄 C2 匯報輸出</h2>
+                        <p class="text-gray-500 text-sm">已準備就緒。點擊列印可直接儲存為合規 PDF。</p>
+                    </div>
+                    <button onclick="window.print()" class="bg-emerald-600 text-white px-6 py-2 rounded-lg font-bold shadow-md hover:bg-emerald-700 transition flex items-center gap-2">
+                        <i data-lucide="printer" class="w-4 h-4"></i> 導出為正式報告
+                    </button>
+                </div>
+
+                <div class="bg-white mx-auto shadow-xl border border-gray-200" style="width: 210mm; min-height: 297mm; padding: 20mm;">
+                    <div class="border-b-4 border-gray-900 pb-6 mb-8 text-center">
+                        <h1 class="text-3xl font-black uppercase tracking-tight text-gray-900 mb-1">2025 環境、社會及管治報告</h1>
+                        <h2 class="text-lg font-semibold text-gray-500 tracking-widest uppercase">溫室氣體及碳足跡披露清冊</h2>
+                    </div>
+
+                    <div class="mb-8">
+                        <h3 class="text-sm font-bold bg-gray-900 text-white py-1 px-3 mb-3 inline-block uppercase tracking-wider">第一部分：營運邊界與管治 [指引第13條]</h3>
+                        <div class="text-sm text-gray-800 space-y-2 mb-4">
+                            <p><strong>匯報實體：</strong> <span id="out_company" class="border-b border-gray-300 pb-1 px-2 min-w-[200px] inline-block">-</span></p>
+                            <p><strong>營運強度基準：</strong> <span id="out_revenue">1</span> 百萬港元 (營業額) / <span id="out_fte">10</span> 名全職員工</p>
+                        </div>
+                        <div class="bg-gray-50 border border-gray-200 p-4 rounded text-sm text-gray-700 italic">
+                            <strong>董事會聲明：</strong> <span id="out_gov">-</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-8">
+                        <h3 class="text-sm font-bold bg-gray-900 text-white py-1 px-3 mb-3 inline-block uppercase tracking-wider">第二部分：排放數據量化 (KPI A1.2, A2.1)</h3>
+                        <table class="w-full text-sm border-collapse border border-gray-300">
+                            <thead>
+                                <tr class="bg-gray-100">
+                                    <th class="border border-gray-300 p-2 text-left w-1/2">排放範疇與源頭 (Scopes & Sources)</th>
+                                    <th class="border border-gray-300 p-2 text-right">排放量 (tCO₂e)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="report-table-body">
+                                </tbody>
+                            <tfoot>
+                                <tr class="bg-gray-900 text-white font-bold text-base">
+                                    <td class="border border-gray-300 p-3 text-right">年度絕對總排放量 (Absolute Total)</td>
+                                    <td class="border border-gray-300 p-3 text-right font-mono text-emerald-300" id="out_absolute">0.00</td>
+                                </tr>
+                                <tr class="bg-gray-100 font-bold">
+                                    <td class="border border-gray-300 p-3 text-right">排放密度 (Intensity per HKD Million)</td>
+                                    <td class="border border-gray-300 p-3 text-right font-mono text-blue-600" id="out_intensity_rev">0.00</td>
+                                </tr>
+                                <tr class="bg-gray-50 font-bold">
+                                    <td class="border border-gray-300 p-3 text-right">排放密度 (Intensity per FTE Employee)</td>
+                                    <td class="border border-gray-300 p-3 text-right font-mono text-amber-600" id="out_intensity_fte">0.00</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    <div class="mt-16 pt-4 border-t border-gray-300 text-[10px] text-gray-500 leading-relaxed">
+                        <p class="font-bold text-gray-700 uppercase mb-1">合規聲明與量化方法 (Methodology):</p>
+                        <p>1. 本清冊遵照香港交易所《環境、社會及管治報告守則》(附錄C2) 要求編製。</p>
+                        <p>2. 量化原則：排放系數 (Emission Factors) 參照香港機電工程署、環保署及相關公用事業公司之最新公佈數據。</p>
+                        <p>3. 系統驗證戳記：GreenTrace Enterprise Core Engine v5.0 | Date: <span id="out_date"></span></p>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+</div>
+
+<div id="scanner-overlay">
+    <div class="scanner-box shadow-2xl">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-xl font-bold flex items-center gap-2"><i data-lucide="cpu" class="text-emerald-500"></i> AI 單據數據提取</h3>
+            <button onclick="closeScanner()" class="text-gray-400 hover:text-red-500"><i data-lucide="x"></i></button>
+        </div>
+        <p class="text-sm text-gray-500 mb-6 text-left">上傳電費單或水費單照片。系統將使用 Tesseract.js 進行端側神經網絡辨識，自動尋找度數並填入對應的欄位。</p>
+        
+        <input type="file" id="scan-file" accept="image/*" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 mb-4" onchange="previewImage(event)">
+        
+        <img id="preview-img" src="" alt="Preview">
+        
+        <div class="flex gap-2">
+            <select id="scan-target" class="input-control text-sm flex-1 bg-gray-50">
+                <option value="s2_clp">目標: 中電電費單 (kWh)</option>
+                <option value="s2_hke">目標: 港燈電費單 (kWh)</option>
+                <option value="s3_water">目標: 水務署水費單 (m³)</option>
+            </select>
+            <button onclick="processOCR()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2">
+                <i data-lucide="scan" id="scan-icon"></i> <i data-lucide="loader-2" class="spinner" id="scan-spinner"></i> 開始辨識
+            </button>
+        </div>
+        <p id="ocr-result" class="mt-4 text-sm font-bold text-gray-800 bg-gray-100 p-2 rounded hidden"></p>
+    </div>
+</div>
+
+<script>
+    // --- 1. INITIALIZATION ---
+    lucide.createIcons();
+
+    // --- 2. EMISSION FACTORS DATABASE (Highly Precise) ---
+    // Values converted to kgCO2e per unit, then divided by 1000 in engine to get tCO2e
+    const EF = {
+        // Scope 1 (Direct)
+        towngas: 0.597,      // kgCO2e/Unit (HKCG)
+        petrol: 2.71,        // kgCO2e/L
+        diesel: 2.68,        // kgCO2e/L
+        lpg: 1.67,           // kgCO2e/L
+        r410a: 2088,         // GWP kgCO2e/kg
+        r134a: 1430,
+        r32: 675,
+        r404a: 3922,
+        
+        // Scope 2 (Energy Indirect)
+        clp: 0.39,           // kgCO2e/kWh (CLP 2024 default)
+        hke: 0.71,           // kgCO2e/kWh (HKE 2024 default)
+        
+        // Scope 3 (Value Chain)
+        water: 0.428,        // kgCO2e/m3 (WSD fresh water processing)
+        sewage: 0.176,       // kgCO2e/m3 (DSD sewage treatment)
+        paper_waste: 4.8,    // kgCO2e/kg (Landfill methane generation)
+        flight_short: 0.11,  // kgCO2e/pkm
+        flight_long: 0.08,   // kgCO2e/pkm
+        hotel: 15.0          // kgCO2e/night
+    };
+
+    // Human-readable labels for the report
+    const sourceLabels = {
+        s1_towngas: "固定燃燒: 煤氣", s1_gen_diesel: "固定燃燒: 發電機柴油", s1_petrol: "流動燃燒: 汽油", s1_veh_diesel: "流動燃燒: 車用柴油", s1_lpg: "流動燃燒: 石油氣", s1_r410a: "逸散排放: R-410A 冷媒", s1_r134a: "逸散排放: R-134a 冷媒", s1_r32: "逸散排放: R-32 冷媒", s1_r404a: "逸散排放: R-404A 冷媒",
+        s2_clp: "外購電力: 中華電力", s2_hke: "外購電力: 香港電燈",
+        s3_water: "資源: 食水處理", s3_sewage: "資源: 污水處理", s3_paper: "廢棄物: 紙張堆填", s3_flight_short: "商務: 短途航班", s3_flight_long: "商務: 長途航班", s3_hotel: "商務: 酒店住宿"
+    };
+
+    let charts = { donut: null, bar: null };
+
+    // --- 3. UI NAVIGATION ---
+    function switchView(viewId) {
+        document.querySelectorAll('.tab-section').forEach(el => el.classList.remove('active'));
+        document.getElementById('view-' + viewId).classList.add('active');
+        
+        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+        const navTarget = document.getElementById('nav-' + viewId);
+        if(navTarget) navTarget.classList.add('active');
+        
+        document.getElementById('scroll-container').scrollTo(0, 0);
+        if(viewId === 'dashboard') setTimeout(renderCharts, 50); // Give DOM time to un-hide canvas
+    }
+
+    // --- 4. CORE CALCULATION ENGINE ---
+    function calcEngine() {
+        let results = { s1: 0, s2: 0, s3: 0, details: {} };
+        
+        // Iterate over all inputs marked as 'src-input'
+        document.querySelectorAll('.src-input').forEach(input => {
+            const val = parseFloat(input.value) || 0;
+            if(val === 0) return; // Skip zero values to keep report clean
+
+            const cat = input.dataset.cat; // s1, s2, or s3
+            const efKey = input.dataset.ef;
+            const factor = EF[efKey];
+            
+            // Calculate tCO2e (Factor is in kg, so divide by 1000)
+            const emissions = (val * factor) / 1000;
+            
+            results[cat] += emissions;
+            results.details[input.id] = emissions;
+        });
+
+        const total = results.s1 + results.s2 + results.s3;
+        
+        // Denominators
+        const rev = parseFloat(document.getElementById('cfg_revenue').value) || 1;
+        const fte = parseFloat(document.getElementById('cfg_fte').value) || 1;
+
+        updateDashboardUI(results, total, rev);
+        updateReportUI(results, total, rev, fte);
+        window.currentResults = results; // Store globally for charts
+        
+        if(document.getElementById('view-dashboard').classList.contains('active')) {
+            renderCharts();
+        }
+    }
+
+    function updateDashboardUI(r, t, rev) {
+        document.getElementById('dash_total').innerText = t.toFixed(2);
+        document.getElementById('dash_s1').innerText = r.s1.toFixed(2);
+        document.getElementById('dash_s2').innerText = r.s2.toFixed(2);
+        document.getElementById('dash_s3').innerText = r.s3.toFixed(2);
+        
+        const intRev = t / rev;
+        document.getElementById('top-intensity').innerText = `Intensity: ${intRev.toFixed(3)} tCO2e/$M`;
+
+        if(t > 0) {
+            document.getElementById('pct_s1').innerText = ((r.s1/t)*100).toFixed(1) + '%';
+            document.getElementById('pct_s2').innerText = ((r.s2/t)*100).toFixed(1) + '%';
+            document.getElementById('pct_s3').innerText = ((r.s3/t)*100).toFixed(1) + '%';
+        }
+    }
+
+    function updateReportUI(r, t, rev, fte) {
+        document.getElementById('out_company').innerText = document.getElementById('cfg_company').value || '未定義實體';
+        document.getElementById('out_revenue').innerText = rev;
+        document.getElementById('out_fte').innerText = fte;
+        document.getElementById('out_gov').innerText = document.getElementById('cfg_gov_statement').value || '未提供合規管治聲明。';
+        document.getElementById('out_date').innerText = new Date().toLocaleDateString('zh-HK');
+
+        // Build Table rows
+        const tbody = document.getElementById('report-table-body');
+        tbody.innerHTML = ''; // Clear existing
+        
+        // Sort details high to low
+        const sortedDetails = Object.entries(r.details).sort((a, b) => b[1] - a[1]);
+        
+        if(sortedDetails.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="2" class="border p-4 text-center text-gray-400 italic">尚無錄入任何有效數據。</td></tr>`;
+        } else {
+            sortedDetails.forEach(([id, val]) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td class="border border-gray-300 p-2 pl-6">${sourceLabels[id] || id}</td>
+                                <td class="border border-gray-300 p-2 text-right font-mono">${val.toFixed(3)}</td>`;
+                tbody.appendChild(tr);
+            });
+        }
+
+        document.getElementById('out_absolute').innerText = t.toFixed(3);
+        document.getElementById('out_intensity_rev').innerText = (t / rev).toFixed(4);
+        document.getElementById('out_intensity_fte').innerText = (t / fte).toFixed(4);
+    }
+
+    // --- 5. ADVANCED CHARTING ---
+    function renderCharts() {
+        if(!window.currentResults) return;
+        const r = window.currentResults;
+        const t = r.s1 + r.s2 + r.s3;
+
+        // 1. Donut Chart (Macro)
+        const ctxD = document.getElementById('chart_donut');
+        if(charts.donut) charts.donut.destroy();
+        charts.donut = new Chart(ctxD, {
+            type: 'doughnut',
+            data: {
+                labels: ['範疇一 (Scope 1)', '範疇二 (Scope 2)', '範疇三 (Scope 3)'],
+                datasets: [{
+                    data: [r.s1, r.s2, r.s3],
+                    backgroundColor: ['#f43f5e', '#3b82f6', '#f59e0b'],
+                    borderWidth: 0, hoverOffset: 8
+                }]
+            },
+            options: { maintainAspectRatio: false, cutout: '75%', plugins: { legend: { position: 'bottom' } } }
+        });
+
+        // 2. Bar Chart (Micro)
+        const ctxB = document.getElementById('chart_bar');
+        if(charts.bar) charts.bar.destroy();
+        
+        // Prepare top 5 sources
+        const sortedDetails = Object.entries(r.details).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const labels = sortedDetails.map(d => sourceLabels[d[0]].split(':')[1] || d[0]);
+        const data = sortedDetails.map(d => d[1]);
+
+        charts.bar = new Chart(ctxB, {
+            type: 'bar',
+            data: {
+                labels: labels.length ? labels : ['無數據'],
+                datasets: [{
+                    label: '碳排放量 (tCO2e)',
+                    data: data.length ? data : [0],
+                    backgroundColor: '#10b981',
+                    borderRadius: 4
+                }]
+            },
+            options: { 
+                maintainAspectRatio: false, 
+                indexAxis: 'y', // Horizontal bar chart for better readability
+                scales: { x: { grid: { display: false } }, y: { grid: { display: false } } },
+                plugins: { legend: { display: false } }
+            }
+        });
+    }
+
+    // --- 6. AI OCR FEATURE (Tesseract.js) ---
+    function openScanner() { document.getElementById('scanner-overlay').style.display = 'flex'; }
+    function closeScanner() { 
+        document.getElementById('scanner-overlay').style.display = 'none'; 
+        document.getElementById('preview-img').style.display = 'none';
+        document.getElementById('ocr-result').style.display = 'none';
+        document.getElementById('scan-file').value = "";
+    }
+
+    function previewImage(event) {
+        const reader = new FileReader();
+        reader.onload = function() {
+            const img = document.getElementById('preview-img');
+            img.src = reader.result;
+            img.style.display = 'block';
+        }
+        if(event.target.files[0]) reader.readAsDataURL(event.target.files[0]);
+    }
+
+    async function processOCR() {
+        const fileInput = document.getElementById('scan-file');
+        if(!fileInput.files.length) { alert("請先上傳或拍攝單據照片。"); return; }
+        
+        // UI Loading State
+        const icon = document.getElementById('scan-icon');
+        const spinner = document.getElementById('scan-spinner');
+        const resultText = document.getElementById('ocr-result');
+        icon.style.display = 'none'; spinner.style.display = 'inline-block';
+        resultText.style.display = 'block';
+        resultText.className = "mt-4 text-sm font-bold text-gray-600 bg-gray-100 p-2 rounded";
+        resultText.innerText = "神經網絡分析中... (需時數秒)";
+
+        try {
+            // Run Tesseract (Loads lightweight English worker for reading numbers/kWh)
+            const result = await Tesseract.recognize(fileInput.files[0], 'eng', { logger: m => console.log(m) });
+            const text = result.data.text;
+            
+            // Regex Engine to find usage numbers based on context. 
+            // Matches formats like "1,234 kWh", "Total: 456", "Consumption 78.9"
+            // For a robust commercial app, this would be routed to a dedicated receipt API.
+            const targetId = document.getElementById('scan-target').value;
+            let regex, match, unit;
+
+            if(targetId.includes('clp') || targetId.includes('hke')) {
+                // Look for numbers near "kWh" or standalone large numbers typical of bills
+                regex = /(?:kWh|consumption|total|usage)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*(?:kWh|units)/i;
+                unit = "kWh";
+            } else {
+                // Water
+                regex = /(?:m3|cubic|consumption)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*(?:m3|cu|units)/i;
+                unit = "m³";
+            }
+
+            match = text.match(regex);
+            
+            if(match && match[1]) {
+                // Clean the number (remove commas)
+                const numberStr = match[1].replace(/,/g, '');
+                document.getElementById(targetId).value = parseFloat(numberStr);
+                
+                resultText.className = "mt-4 text-sm font-bold text-emerald-800 bg-emerald-100 p-2 border border-emerald-300 rounded";
+                resultText.innerHTML = `<i data-lucide="check-circle" class="inline w-4 h-4"></i> 成功提取數值: ${numberStr} ${unit} 並已自動填入。`;
+                lucide.createIcons();
+                
+                // Recalculate engine to update UI
+                calcEngine();
+                
+                // Auto close after 3 seconds
+                setTimeout(closeScanner, 3000);
+            } else {
+                resultText.className = "mt-4 text-sm font-bold text-amber-800 bg-amber-100 p-2 border border-amber-300 rounded";
+                resultText.innerText = "無法從圖片中精確識別度數。請確保照片清晰並包含數值單位 (如 kWh)。";
+            }
+        } catch (error) {
+            resultText.className = "mt-4 text-sm font-bold text-red-800 bg-red-100 p-2 rounded";
+            resultText.innerText = "OCR 引擎加載失敗，請檢查網絡連線。";
+            console.error(error);
+        } finally {
+            icon.style.display = 'inline-block'; spinner.style.display = 'none';
+        }
+    }
+
+    // --- 7. BOOTSTRAP ---
+    window.onload = () => {
+        // Add event listeners to input changes to drive reactivity
+        document.querySelectorAll('.input-control').forEach(el => {
+            el.addEventListener('input', calcEngine);
+        });
+        calcEngine();
+    };
+</script>
+</body>
+</html>
